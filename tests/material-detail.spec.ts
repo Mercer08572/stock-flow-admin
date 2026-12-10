@@ -286,7 +286,6 @@ test('adds a SKU from the detail page with the material pinned', async ({ page }
     material_id: MATERIAL_ID,
     status: 'active',
     unit_id: 1,
-    remark: null,
   })
 })
 

@@ -1,34 +1,144 @@
 /**
- * SKU 的列表列与表单字段。
+ * SKU 的列表列、筛选条件、表单模型与 API 绑定。
  *
- * 与 `skusApi` 的绑定只出现在这里。独立的 SKU 列表页与物料详情页的 SKU 子表
- * 都以本文件为字段来源，避免同一实体的两张表单出现字段漂移。
- *
- * 列表的「物料 / 单位」列直接读后端内联的引用快照（`material` / `unit`），
- * 不再按 ID 去引用选项表里反查。
+ * 独立的 SKU 列表页与物料详情页的 SKU 子表都使用这里的定义；
+ * 页面只负责组合 DataTable / Drawer，具体输入转换留在本文件。
  */
 
-import { skusApi } from '@/api/skus'
+import { skusApi, type SkuListQuery } from '@/api/skus'
 import { referenceLabel } from '@/components/common/reference-display'
-import {
-  statusColumn,
-  timeColumn,
-  type ResourceConfig,
-} from '@/features/master-data/lib/list-config'
+import { statusColumn, timeColumn } from '@/features/master-data/lib/columns'
+import { requireNumber } from '@/features/master-data/lib/entity-form'
 import { statusOptions } from '@/features/master-data/lib/reference-labels'
+import { skuUnitOptions } from '@/features/master-data/materials/material-conversion'
 
 import type { DataTableColumn } from '@/components/common/data-table'
-import type { FieldConfig, FieldOption } from '@/features/master-data/lib/entity-form'
-import { commensurableUnitTypes, type UnitDef } from '@/features/master-data/lib/unit-catalog'
-import type { SKU } from '@/types/api'
+import type { FieldConfig } from '@/features/master-data/lib/entity-form'
+import type { UnitDef } from '@/features/master-data/lib/unit-catalog'
+import type {
+  CreateSkuInput,
+  EntityStatus,
+  ListResult,
+  MaterialUnitConversion,
+  Reference,
+  SKU,
+  UpdateSkuInput,
+} from '@/types/api'
 
-const commonFields: readonly FieldConfig[] = [
+export interface SkuFilters {
+  keyword: string
+  status: EntityStatus | null
+  materialId: number | null
+}
+
+export function emptySkuFilters(): SkuFilters {
+  return { keyword: '', status: null, materialId: null }
+}
+
+export function buildSkuQuery(filters: SkuFilters, offset: number, limit = 100): SkuListQuery {
+  const keyword = filters.keyword.trim()
+  return {
+    ...(keyword === '' ? {} : { q: keyword }),
+    ...(filters.status === null ? {} : { status: filters.status }),
+    ...(filters.materialId === null ? {} : { material_id: filters.materialId }),
+    limit,
+    offset: Math.max(0, offset),
+  }
+}
+
+export function listSkus(filters: SkuFilters, offset: number): Promise<ListResult<SKU>> {
+  return skusApi.list(buildSkuQuery(filters, offset))
+}
+
+export function listSkusForMaterial(materialId: number, offset: number): Promise<ListResult<SKU>> {
+  return skusApi.list({ material_id: materialId, limit: 100, offset })
+}
+
+export interface SkuForm {
+  code: string
+  name: string
+  status: EntityStatus
+  material_id: number | null
+  unit_id: number | null
+  remark: string
+  /** 详情内联快照；只用于编辑回显，不进入写接口 */
+  material?: Reference
+  unit?: Reference
+}
+
+export function emptySkuForm(
+  materialId: number | null = null,
+  unitId: number | null = null,
+): SkuForm {
+  return {
+    code: '',
+    name: '',
+    status: 'active',
+    material_id: materialId,
+    unit_id: unitId,
+    remark: '',
+  }
+}
+
+export function skuToForm(sku: SKU): SkuForm {
+  return {
+    code: sku.code,
+    name: sku.name,
+    status: sku.status,
+    material_id: sku.material_id,
+    unit_id: sku.unit_id,
+    remark: sku.remark ?? '',
+    ...(sku.material === undefined ? {} : { material: sku.material }),
+    ...(sku.unit === undefined ? {} : { unit: sku.unit }),
+  }
+}
+
+export function skuToCreateInput(form: SkuForm): CreateSkuInput {
+  const remark = form.remark.trim()
+  return {
+    material_id: requireNumber(form.material_id, '物料'),
+    code: form.code.trim(),
+    name: form.name.trim(),
+    unit_id: requireNumber(form.unit_id, '单位'),
+    status: form.status,
+    ...(remark === '' ? {} : { remark }),
+  }
+}
+
+export function skuToUpdateInput(form: SkuForm): UpdateSkuInput {
+  return {
+    material_id: requireNumber(form.material_id, '物料'),
+    code: form.code.trim(),
+    name: form.name.trim(),
+    unit_id: requireNumber(form.unit_id, '单位'),
+    status: form.status,
+    remark: form.remark.trim() || null,
+  }
+}
+
+export async function loadSkuForm(id: number): Promise<SkuForm> {
+  return skuToForm(await skusApi.get(id))
+}
+
+export function createSku(form: SkuForm): Promise<SKU> {
+  return skusApi.create(skuToCreateInput(form))
+}
+
+export function updateSku(id: number, form: SkuForm): Promise<SKU> {
+  return skusApi.update(id, skuToUpdateInput(form))
+}
+
+export function removeSku(id: number): Promise<void> {
+  return skusApi.remove(id)
+}
+
+const commonFields: readonly FieldConfig<SkuForm>[] = [
   { key: 'code', label: '编码', type: 'text', required: true, placeholder: '请输入编码' },
   { key: 'name', label: '名称', type: 'text', required: true, placeholder: '请输入名称' },
   { key: 'status', label: '状态', type: 'select', required: true, options: [...statusOptions] },
 ]
 
-export const skuFields: readonly FieldConfig[] = [
+export const skuFields: readonly FieldConfig<SkuForm>[] = [
   ...commonFields,
   {
     key: 'material_id',
@@ -55,14 +165,16 @@ export const skuFields: readonly FieldConfig[] = [
  * 物料详情页的字段变体。
  *
  * 两处与列表页不同：
- * - `material_id` 锁定为当前物料（不隐藏：隐藏会让载荷漏键，而 `PUT` 是全量替换，漏发等于清空）；
- * - `unit_id` 只列与物料基础单位可公度的单位（真正的把关在后端换算校验）。
+ * - `material_id` 锁定为当前物料；
+ * - `unit_id` 只列基础单位与已建立换算的单位（真正的把关在后端换算校验）。
  */
 export function skuFieldsForMaterial(
   materialId: number,
   baseUnitId: number,
   units: readonly UnitDef[],
-): FieldConfig[] {
+  conversions: readonly MaterialUnitConversion[] = [],
+  extraUnitId?: number,
+): FieldConfig<SkuForm>[] {
   return skuFields.map((field) => {
     if (field.key === 'material_id') {
       return {
@@ -76,44 +188,16 @@ export function skuFieldsForMaterial(
     }
 
     if (field.key === 'unit_id') {
+      const next = { ...field }
+      delete next.optionsSource
       return {
-        ...field,
-        optionsSource: undefined,
-        options: commensurableUnitOptions(baseUnitId, units),
+        ...next,
+        options: skuUnitOptions(units, baseUnitId, conversions, extraUnitId),
       }
     }
 
     return field
   })
-}
-
-/**
- * 可作为 SKU 单位的单位：与基础单位可公度。
- *
- * 停用的单位会由单位目录过滤掉；已建立换算的单位由后端把关
- * （`SKU_UNIT_NOT_ALLOWED`），因此这里不重复请求换算列表。
- */
-export function commensurableUnitOptions(
-  baseUnitId: number,
-  units: readonly UnitDef[],
-  extraUnitId?: number,
-): FieldOption[] {
-  const baseUnit = units.find((unit) => unit.id === baseUnitId)
-
-  const available = units.filter((unit) => {
-    if (unit.id === baseUnitId) return true
-    if (!baseUnit) return true
-
-    return commensurableUnitTypes(baseUnit.unitType, unit.unitType)
-  })
-
-  // 编辑时当前值可能已被停用或不再可公度，仍需出现在选项里才能显示
-  if (extraUnitId !== undefined && !available.some((unit) => unit.id === extraUnitId)) {
-    const extra = units.find((unit) => unit.id === extraUnitId)
-    if (extra) available.push(extra)
-  }
-
-  return available.map((unit) => ({ label: `${unit.code} - ${unit.name}`, value: unit.id }))
 }
 
 /** 列表列：物料与单位渲染「编码 - 名称」，名字来自后端内联的引用快照 */
@@ -155,15 +239,4 @@ export function skuDetailColumns(): readonly DataTableColumn<SKU>[] {
     statusColumn,
     timeColumn,
   ]
-}
-
-export const skuConfig: ResourceConfig<SKU> = {
-  title: 'SKU',
-  load: (offset) => skusApi.list({ limit: 100, offset }),
-  // 列由页面提供（依赖后端内联的引用快照），见 SkuListView.vue
-  fields: skuFields,
-  create: skusApi.create,
-  get: skusApi.get,
-  update: skusApi.update,
-  remove: skusApi.remove,
 }

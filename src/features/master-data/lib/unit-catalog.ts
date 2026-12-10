@@ -89,6 +89,7 @@ export function useUnitCatalog(): {
 
   async function load(force: boolean) {
     if (!force && units.value.length > 0) return
+    if (force) clearUnitCatalog()
 
     loading.value = true
     error.value = ''

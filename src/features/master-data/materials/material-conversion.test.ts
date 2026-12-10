@@ -94,4 +94,10 @@ describe('skuUnitOptions', () => {
 
     expect(options.map((option) => option.value).sort()).toEqual([G.id, KG.id].sort())
   })
+
+  it('keeps the edited unit in the candidates even without a current conversion', () => {
+    const options = skuUnitOptions(units, KG.id, [], LB.id)
+
+    expect(options.map((option) => option.value)).toEqual([KG.id, LB.id])
+  })
 })

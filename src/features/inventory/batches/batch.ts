@@ -7,11 +7,22 @@
 
 import { h } from 'vue'
 import { NTag } from 'naive-ui'
+
+import { batchesApi } from '@/api/batches'
 import { formatDateTime, type DataTableColumn } from '@/components/common/data-table'
 import { referenceLabel } from '@/components/common/reference-display'
 
 import type { FieldConfig, FieldOption } from '@/features/master-data/lib/entity-form'
-import type { BatchStatus, BatchWarehouseStock, InventoryBatch } from '@/types/api'
+import { requireNumber } from '@/features/master-data/lib/entity-form'
+import type {
+  BatchStatus,
+  BatchWarehouseStock,
+  CreateBatchInput,
+  InventoryBatch,
+  ListResult,
+  Reference,
+  UpdateBatchInput,
+} from '@/types/api'
 
 /** 后端 `MaxListLimit`：页大小不能超过它 */
 export const BATCH_PAGE_SIZE = 100
@@ -46,14 +57,18 @@ export function buildBatchQuery(
   }
 }
 
+export function listBatch(
+  filters: BatchFilters,
+  offset: number,
+): Promise<ListResult<InventoryBatch>> {
+  return batchesApi.list(buildBatchQuery(filters, offset, BATCH_PAGE_SIZE))
+}
+
 /** 批次状态的文案与主数据不同：这里是启用/停用，不是正常/停用 */
 export const batchStatusOptions: readonly FieldOption[] = [
   { label: '启用', value: 'active' },
   { label: '停用', value: 'inactive' },
 ]
-
-/** 列表列头筛选与表单使用同一组枚举值（启用/停用，而不是主数据的正常/停用） */
-export const batchStatusFilterOptions = batchStatusOptions
 
 export const batchColumns: readonly DataTableColumn<InventoryBatch>[] = [
   { key: 'batch_no', title: '批号', width: 150 },
@@ -86,7 +101,6 @@ export const batchColumns: readonly DataTableColumn<InventoryBatch>[] = [
     key: 'status',
     title: '状态',
     width: 100,
-    filterOptions: batchStatusFilterOptions,
     render: (row) =>
       h(
         NTag,
@@ -108,7 +122,85 @@ export const batchColumns: readonly DataTableColumn<InventoryBatch>[] = [
 ]
 
 /** 新增批次：SKU 必填；状态默认 active，因此不在新增表单里出现 */
-export const batchCreateFields: readonly FieldConfig[] = [
+export interface BatchForm {
+  sku_id: number | null
+  batch_no: string
+  production_date: string | null
+  expiration_date: string | null
+  status: BatchStatus
+  dispatch_priority: number | null
+  remark: string
+  /** 详情内联快照；只用于编辑回显，不进入写接口 */
+  sku?: Reference
+}
+
+export function emptyBatchForm(): BatchForm {
+  return {
+    sku_id: null,
+    batch_no: '',
+    production_date: null,
+    expiration_date: null,
+    status: 'active',
+    dispatch_priority: null,
+    remark: '',
+  }
+}
+
+export function batchToForm(batch: InventoryBatch): BatchForm {
+  return {
+    sku_id: batch.sku_id,
+    batch_no: batch.batch_no,
+    production_date: batch.production_date,
+    expiration_date: batch.expiration_date,
+    status: batch.status,
+    dispatch_priority: batch.dispatch_priority,
+    remark: batch.remark ?? '',
+    ...(batch.sku === undefined ? {} : { sku: batch.sku }),
+  }
+}
+
+export function batchToCreateInput(form: BatchForm): CreateBatchInput {
+  return {
+    sku_id: requireNumber(form.sku_id, 'SKU'),
+    batch_no: form.batch_no.trim(),
+    production_date: form.production_date,
+    expiration_date: form.expiration_date,
+    dispatch_priority: form.dispatch_priority,
+    remark: form.remark.trim() || null,
+  }
+}
+
+export function batchToUpdateInput(form: BatchForm): UpdateBatchInput {
+  return {
+    production_date: form.production_date,
+    expiration_date: form.expiration_date,
+    status: form.status,
+    dispatch_priority: form.dispatch_priority,
+    remark: form.remark.trim() || null,
+  }
+}
+
+export async function loadBatchForm(id: number): Promise<BatchForm> {
+  return batchToForm(await batchesApi.get(id))
+}
+
+export function createBatch(form: BatchForm): Promise<InventoryBatch> {
+  return batchesApi.create(batchToCreateInput(form))
+}
+
+export function updateBatch(id: number, form: BatchForm): Promise<InventoryBatch> {
+  return batchesApi.update(id, batchToUpdateInput(form))
+}
+
+export function removeBatch(id: number): Promise<void> {
+  return batchesApi.remove(id)
+}
+
+export function disableBatch(id: number): Promise<InventoryBatch> {
+  return batchesApi.disable(id)
+}
+
+export const batchCreateFields: readonly FieldConfig<BatchForm>[] = [
   {
     key: 'sku_id',
     label: 'SKU',
@@ -135,7 +227,7 @@ export const batchCreateFields: readonly FieldConfig[] = [
  * 编辑批次：SKU 与批号是业务标识，锁定后仍随表单提交（后端忽略这两个字段），
  * 这样 `PUT` 的全量替换语义不会因为漏字段而被写成零值。
  */
-export const batchEditFields: readonly FieldConfig[] = [
+export const batchEditFields: readonly FieldConfig<BatchForm>[] = [
   ...batchCreateFields.map((field) => {
     if (field.key === 'sku_id' || field.key === 'batch_no') {
       return { ...field, disabled: true }

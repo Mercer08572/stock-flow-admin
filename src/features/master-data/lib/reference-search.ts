@@ -27,13 +27,13 @@ export async function searchReferenceOptions(
   key: ReferenceKey,
   { keyword, offset, limit }: ReferenceSelectQuery,
 ): Promise<ReferenceSelectPage<number>> {
-  const query = { q: keyword, status: 'active', limit, offset }
+  const query = { q: keyword, status: 'active' as const, limit, offset }
 
   const result = await loadSource(key, query)
   return { options: toReferenceOptions(result.items ?? []), total: result.total }
 }
 
-type ReferenceQuery = { q: string; status: string; limit: number; offset: number }
+type ReferenceQuery = { q: string; status: 'active'; limit: number; offset: number }
 
 function loadSource(
   key: ReferenceKey,

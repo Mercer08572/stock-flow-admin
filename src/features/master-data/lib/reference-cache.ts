@@ -17,7 +17,8 @@ import { materialsApi } from '@/api/materials'
 import { skusApi } from '@/api/skus'
 import { unitsApi } from '@/api/units'
 
-import type { FieldOption, ReferenceKey } from '@/features/master-data/lib/entity-form'
+import type { ReferenceSelectOption } from '@/components/common/reference-select'
+import type { ReferenceKey } from '@/features/master-data/lib/entity-form'
 
 /**
  * 首屏引用选项的预取上限（后端 `MaxListLimit`）。
@@ -50,10 +51,10 @@ const loaders: Record<ReferenceKey, () => Promise<{ items: ReferenceItem[] }>> =
   skus: () => skusApi.list({ ...REFERENCE_QUERY }),
 }
 
-const cache = new Map<ReferenceKey, Promise<FieldOption[]>>()
+const cache = new Map<ReferenceKey, Promise<ReferenceSelectOption<number>[]>>()
 
 /** 标签同时给出编码与名称，避免用户只看得到数字 ID；`code`/`name` 供下拉两行展示 */
-export function toReferenceOptions(items: ReferenceItem[]): FieldOption[] {
+export function toReferenceOptions(items: ReferenceItem[]): ReferenceSelectOption<number>[] {
   return items.map((item) => ({
     label: `${item.code} - ${item.name}`,
     value: item.id,
@@ -63,7 +64,7 @@ export function toReferenceOptions(items: ReferenceItem[]): FieldOption[] {
 }
 
 /** 取某类引用选项；并发调用共用同一次请求 */
-export function loadReferenceOptions(key: ReferenceKey): Promise<FieldOption[]> {
+export function loadReferenceOptions(key: ReferenceKey): Promise<ReferenceSelectOption<number>[]> {
   const cached = cache.get(key)
   if (cached) return cached
 

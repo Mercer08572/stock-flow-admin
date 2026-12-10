@@ -260,3 +260,45 @@ test('disables an active warehouse only after confirmation', async ({ page }) =>
 
   await expect.poll(() => disabled).toEqual(['/api/v1/warehouses/3/disable'])
 })
+
+test('searches a master data list and resets filters', async ({ page }) => {
+  const requests: URL[] = []
+
+  await mockApi(
+    page,
+    unitsRoutes({
+      'GET /units': async (route) => {
+        requests.push(new URL(route.request().url()))
+        await route.fulfill({ json: ok({ items: [kgUnit], total: 1, limit: 100, offset: 0 }) })
+      },
+    }),
+  )
+
+  await page.goto('/master-data/units')
+  await expect(page.getByRole('cell', { name: 'KG', exact: true })).toBeVisible()
+
+  const keyword = fieldInput(page, '关键字')
+  await keyword.fill('KG-1')
+  await keyword.press('Enter')
+
+  await expect.poll(() => requests.at(-1)?.searchParams.get('q')).toBe('KG-1')
+  expect(requests.at(-1)?.searchParams.get('offset')).toBe('0')
+
+  await page.getByRole('button', { name: '重置' }).click()
+  await expect.poll(() => requests.at(-1)?.searchParams.get('q')).toBeNull()
+})
+
+test('opens a readonly detail drawer when a master data row is clicked', async ({ page }) => {
+  await mockApi(page, unitsRoutes())
+
+  await page.goto('/master-data/units')
+  await expect(page.getByRole('cell', { name: 'KG', exact: true })).toBeVisible()
+
+  await page.getByRole('cell', { name: 'KG', exact: true }).click()
+
+  const drawer = page.locator('.n-drawer')
+  await expect(drawer).toBeVisible()
+  await expect(drawer).toContainText('计量单位详情')
+  await expect(drawer).toContainText('千克')
+  await expect(drawer).toContainText('重量')
+})

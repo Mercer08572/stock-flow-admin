@@ -1,13 +1,9 @@
 /**
- * 实体表单的纯逻辑：空表单、预填、必填校验、请求体构造、引用型选项的解析。
+ * 主数据表单的字段描述与引用型选项解析。
  *
- * 各资源目录（materials / skus / categories / units / warehouses）的表单字段不同，
- * 但下面两条规则必须只有一处实现：
- * 1. `PUT /xxx/:id` 是**全量替换**（后端请求体字段全为非指针且无 `binding:"required"`，
- *    漏发即落 Go 零值，例如 `precision` 被写成 0）；
- * 2. 引用型下拉（分类 / 单位 / 物料）的选项来自另一个列表接口，需要按字段声明去重加载。
- *
- * 因此纯逻辑集中在这里，由 `components/EntityFormDrawer.vue` 与各资源的 `*.ts` 共用。
+ * 这里只保留与具体数据源无关的机制：字段声明、必填校验、引用候选项。
+ * 表单模型、空表单、实体预填和请求体构造由各资源目录的 `*.ts` 负责，
+ * 因此 `EntityFormDrawer` 不需要再构造 `Record<string, unknown>` 载荷。
  */
 
 import { referenceLabel, referenceName } from '@/components/common/reference-display'
@@ -15,6 +11,9 @@ import { referenceLabel, referenceName } from '@/components/common/reference-dis
 import type { Reference } from '@/types/api'
 
 export type FieldType = 'text' | 'number' | 'textarea' | 'select' | 'date'
+
+/** 表单控件可保存的值；数值与日期未填写时用 `null` */
+export type FormValue = string | number | null
 
 export interface FieldOption {
   label: string
@@ -28,8 +27,14 @@ export interface FieldOption {
 /** 引用型下拉的取数来源，与 `lib/reference-cache.ts` 的加载函数一一对应 */
 export type ReferenceKey = 'categories' | 'units' | 'materials' | 'skus'
 
-export interface FieldConfig {
-  key: string
+/**
+ * 单个字段的声明。
+ *
+ * `TForm` 让字段 key 与表单模型绑定：页面传入错误 key 时在类型层就能发现。
+ * 默认值用于不关心具体表单的通用工具。
+ */
+export interface FieldConfig<TForm extends object = Record<string, FormValue>> {
+  key: Extract<keyof TForm, string>
   label: string
   type: FieldType
   required?: boolean
@@ -37,67 +42,31 @@ export interface FieldConfig {
   min?: number
   max?: number
   /** 静态选项（枚举） */
-  options?: FieldOption[]
+  options?: readonly FieldOption[]
   /** 动态选项来源；与 `options` 二选一 */
-  optionsSource?: ReferenceKey
+  optionsSource?: ReferenceKey | undefined
   /**
    * 详情响应里对应的内联引用快照字段名（如 `category`、`base_unit`）。
    *
    * 编辑时用它兜底回显：候选选项只含启用记录、且只有一页，引用的主数据可能在
    * 超出候选的一页、已停用或已软删除，`NSelect` 找不到 label 就会把值显示成数字 ID。
    */
-  referenceField?: string
+  referenceField?: Extract<keyof TForm, string>
   /** 锁定字段：值仍随表单提交，但用户不可编辑（如详情页里的「物料」） */
   disabled?: boolean
   /**
    * 锁定字段的固定值（新增模式下使用）。
    * 例如「在物料 12 的详情页新增 SKU」时 material_id 恒为 12。
    */
-  lockedValue?: string | number
+  lockedValue?: FormValue
   /** 值变化时的回调；用于「选了物料后要重新取该物料的单位换算」这类联动 */
-  onChange?: (value: unknown) => void
+  onChange?: (value: FormValue) => void
 }
 
-export type FormValues = Record<string, string | number | null>
-
-/** 新增模式的空表单；数值字段用 `null`（NInputNumber 不接受空字符串） */
-export function createEmptyForm(fields: FieldConfig[]): FormValues {
-  const form: FormValues = {}
-  for (const field of fields) {
-    if (field.lockedValue !== undefined) {
-      form[field.key] = field.lockedValue
-      continue
-    }
-    // 数值与日期用 null：NInputNumber / NDatePicker 都不接受空字符串
-    form[field.key] =
-      field.key === 'status'
-        ? 'active'
-        : field.type === 'number' || field.type === 'date'
-          ? null
-          : ''
-  }
-  return form
-}
-
-/** 用实体字段灌满表单；缺失字段按「空」处理，避免残留上一次编辑的值 */
-export function fillForm(fields: FieldConfig[], entity: Record<string, unknown>): FormValues {
-  const form: FormValues = {}
-  for (const field of fields) {
-    const value = entity[field.key]
-    if (value === null || value === undefined || value === '') {
-      form[field.key] =
-        field.lockedValue ?? (field.type === 'number' || field.type === 'date' ? null : '')
-    } else {
-      form[field.key] = value as string | number
-    }
-  }
-  return form
-}
-
-export function findMissingRequired(
-  fields: FieldConfig[],
-  form: FormValues,
-): FieldConfig | undefined {
+export function findMissingRequired<TForm extends object>(
+  fields: readonly FieldConfig<TForm>[],
+  form: TForm,
+): FieldConfig<TForm> | undefined {
   return fields.find((field) => {
     if (!field.required) return false
     const value = form[field.key]
@@ -105,29 +74,10 @@ export function findMissingRequired(
   })
 }
 
-/**
- * 构造请求体。
- *
- * `PUT` 是全量替换，因此**每个**字段都要出现在载荷里：可选项留空时必须显式发 `null`。
- * 后端可选项均为 `*T`，所以 `null` 与省略在语义上一致（都表示清空），
- * 但省略非指针字段会被解析成零值。必填项留空由 `findMissingRequired` 提前拦下。
- */
-export function buildPayload(fields: FieldConfig[], form: FormValues): Record<string, unknown> {
-  const payload: Record<string, unknown> = {}
-  for (const field of fields) {
-    const value = form[field.key]
-    const isEmpty = value === null || value === undefined || value === ''
-    if (isEmpty) {
-      if (!field.required) payload[field.key] = null
-      continue
-    }
-    payload[field.key] = value
-  }
-  return payload
-}
-
 /** 一组字段需要的引用型数据源（去重，按首次出现顺序） */
-export function referenceSources(fields: readonly FieldConfig[]): ReferenceKey[] {
+export function referenceSources<TForm extends object>(
+  fields: readonly FieldConfig<TForm>[],
+): ReferenceKey[] {
   const keys = fields
     .map((field) => field.optionsSource)
     .filter((key): key is ReferenceKey => key !== undefined)
@@ -145,12 +95,12 @@ export function referenceSources(fields: readonly FieldConfig[]): ReferenceKey[]
  * 返回新对象、新数组：`optionsBySource` 里可能是 `reference-cache` 的缓存数组，
  * 原地 push 会污染缓存，影响下一次打开表单。
  */
-export function mergeReferenceOptions(
-  fields: readonly FieldConfig[],
+export function mergeReferenceOptions<TForm extends object>(
+  fields: readonly FieldConfig<TForm>[],
   optionsBySource: Record<string, FieldOption[]>,
-  entity: Record<string, unknown> | null,
+  form: TForm | null,
 ): Record<string, FieldOption[]> {
-  if (!entity) return optionsBySource
+  if (!form) return optionsBySource
 
   const merged: Record<string, FieldOption[]> = {}
 
@@ -159,7 +109,7 @@ export function mergeReferenceOptions(
     const snapshotKey = field.referenceField
     if (!source || !snapshotKey) continue
 
-    const snapshot = entity[snapshotKey]
+    const snapshot = form[snapshotKey]
     if (!isReferenceSnapshot(snapshot)) continue
 
     const current = merged[source] ?? optionsBySource[source] ?? []
@@ -201,13 +151,36 @@ function isReferenceSnapshot(value: unknown): value is Reference {
  *
  * 必须**先加载选项、再预填表单**：`NSelect` 只显示存在于选项表里的值，
  * 顺序反了会看到「表单有值但下拉是空的」。
+ *
+ * `form` 用于编辑回显：页面自己提供 `options` 的字段（如物料详情里的 SKU 单位）
+ * 不经过 `optionsBySource`，但它的当前值仍可能不在候选里；此时把详情内联的引用快照
+ * 补进该字段的本地选项，避免 NSelect 退化成数字 ID。
  */
-export function resolveFieldOptions(
-  fields: readonly FieldConfig[],
+export function resolveFieldOptions<TForm extends object>(
+  fields: readonly FieldConfig<TForm>[],
   optionsBySource: Record<string, FieldOption[]>,
-): FieldConfig[] {
+  form?: TForm | null,
+): FieldConfig<TForm>[] {
   return fields.map((field) => {
-    if (!field.optionsSource) return field
-    return { ...field, options: optionsBySource[field.optionsSource] ?? [] }
+    const sourceOptions = field.optionsSource ? optionsBySource[field.optionsSource] : undefined
+    const base = sourceOptions ?? field.options
+    const snapshot = field.referenceField && form ? form[field.referenceField] : undefined
+
+    if (!isReferenceSnapshot(snapshot)) {
+      if (base === undefined || base === field.options) return field
+      return { ...field, options: base }
+    }
+
+    if (!base) return { ...field, options: [referenceOption(snapshot)] }
+    if (base.some((option) => option.value === snapshot.id)) {
+      return base === field.options ? field : { ...field, options: base }
+    }
+    return { ...field, options: [referenceOption(snapshot), ...base] }
   })
+}
+
+/** 必填数字字段在进入请求体前的类型收口；缺失时由抽屉的必填校验先拦下 */
+export function requireNumber(value: number | null, label: string): number {
+  if (value === null) throw new Error(`${label}不能为空`)
+  return value
 }

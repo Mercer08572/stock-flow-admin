@@ -1,16 +1,24 @@
 import { api } from './client'
 
-import type { CreateMaterialInput, ListResult, Material, UpdateMaterialInput } from '@/types/api'
+import type {
+  CreateMaterialInput,
+  EntityStatus,
+  ListResult,
+  Material,
+  UpdateMaterialInput,
+} from '@/types/api'
+
+export interface MaterialListQuery {
+  status?: EntityStatus
+  category_id?: number
+  /** 按编码或名称模糊搜索 */
+  q?: string
+  limit?: number
+  offset?: number
+}
 
 export const materialsApi = {
-  list: (query: {
-    status?: string
-    category_id?: number
-    /** 按编码或名称模糊搜索 */
-    q?: string
-    limit?: number
-    offset?: number
-  }) => api.get<ListResult<Material>>('/materials', query),
+  list: (query: MaterialListQuery) => api.get<ListResult<Material>>('/materials', query),
   get: (id: number) => api.get<Material>(`/materials/${id}`),
   create: (body: CreateMaterialInput) => api.post<Material>('/materials', body),
   update: (id: number, body: UpdateMaterialInput) => api.put<Material>(`/materials/${id}`, body),

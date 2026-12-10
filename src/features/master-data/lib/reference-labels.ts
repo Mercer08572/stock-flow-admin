@@ -5,6 +5,8 @@
  * 这里只保留与后端枚举一一对应的静态选项；下拉候选的加载在 `reference-cache.ts`。
  */
 
+import type { SelectOption } from 'naive-ui'
+
 import type { FieldOption } from '@/features/master-data/lib/entity-form'
 
 /** 启用 / 停用，5 个资源的 `status` 字段共用 */
@@ -13,8 +15,9 @@ export const statusOptions: readonly FieldOption[] = [
   { label: '停用', value: 'inactive' },
 ]
 
-/** 状态列的筛选选项（`FieldOption` 与 `DataTableFilterOption` 同形，都是 label + value） */
-export const statusFilterOptions: readonly FieldOption[] = statusOptions
+export function statusLabel(status: string): string {
+  return statusOptions.find((option) => option.value === status)?.label ?? status
+}
 
 /** 计量单位类型 */
 export const unitTypeOptions: readonly FieldOption[] = [
@@ -33,3 +36,8 @@ export const warehouseTypeOptions: readonly FieldOption[] = [
   { label: '普通仓', value: 'normal' },
   { label: '虚拟仓', value: 'virtual' },
 ]
+
+/** 静态枚举转 Naive Select 选项；逻辑与渲染列共用同一组 label/value */
+export function toNaiveSelectOptions(options: readonly FieldOption[]): SelectOption[] {
+  return options.map((option) => ({ label: option.label, value: option.value }))
+}

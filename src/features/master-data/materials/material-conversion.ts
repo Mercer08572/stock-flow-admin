@@ -97,6 +97,7 @@ export function skuUnitOptions(
   units: readonly UnitDef[],
   baseUnitId: number | null,
   conversions: readonly MaterialUnitConversion[],
+  extraUnitId?: number,
 ): FieldOption[] {
   if (baseUnitId === null) return []
 
@@ -105,6 +106,8 @@ export function skuUnitOptions(
     allowedUnitIds.add(conversion.from_unit_id)
     allowedUnitIds.add(conversion.to_unit_id)
   }
+  // 编辑时当前值可能已不再允许，仍需保留在候选里才能显示
+  if (extraUnitId !== undefined) allowedUnitIds.add(extraUnitId)
 
   return units
     .filter((unit) => allowedUnitIds.has(unit.id))
@@ -115,14 +118,18 @@ export function skuUnitOptions(
  * 选中物料后拉取该物料的换算规则，产出 SKU 表单的单位候选。
  */
 export function useMaterialUnitOptions() {
-  const units = ref<UnitDef[]>([])
   const conversions = ref<MaterialUnitConversion[]>([])
   const loading = ref(false)
   const error = ref('')
+  let loadSeq = 0
 
   async function load(materialId: number | null) {
+    const seq = ++loadSeq
+
     if (materialId === null) {
       conversions.value = []
+      loading.value = false
+      error.value = ''
       return
     }
 
@@ -133,21 +140,21 @@ export function useMaterialUnitOptions() {
         limit: CONVERSION_PAGE_SIZE,
         offset: 0,
       })
+      if (seq !== loadSeq) return
       conversions.value = result.items
     } catch (loadError) {
+      if (seq !== loadSeq) return
       conversions.value = []
       error.value = loadError instanceof Error ? loadError.message : '单位换算加载失败'
     } finally {
-      loading.value = false
+      if (seq === loadSeq) loading.value = false
     }
   }
 
   return {
-    units,
+    conversions,
     loading: computed(() => loading.value),
     error: computed(() => error.value),
     load,
-    options: (baseUnitId: number | null) =>
-      skuUnitOptions(units.value, baseUnitId, conversions.value),
   }
 }

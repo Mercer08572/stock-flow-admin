@@ -24,10 +24,13 @@ import {
   batchEditFields,
   batchStatusLabel,
   batchStockColumns,
+  emptyBatchForm,
   formatDateOnly,
+  loadBatchForm,
+  updateBatch,
 } from '@/features/inventory/batches/batch'
 
-import type { InventoryBatchDetail, UpdateBatchInput } from '@/types/api'
+import type { InventoryBatchDetail } from '@/types/api'
 
 const route = useRoute()
 const router = useRouter()
@@ -42,15 +45,6 @@ const title = computed(() => (batch.value ? `批次 ${batch.value.batch_no}` : '
 
 // 数据到达后把标签文案换成具体批号：详情路由的 meta 标题是固定的「批次详情」
 useShellTabTitle(() => (batch.value ? title.value : null))
-
-/** 编辑抽屉的契约是 Record<string, unknown>；具体入参类型在 api 层收口 */
-function loadBatch(id: number) {
-  return batchesApi.get(id) as unknown as Promise<Record<string, unknown>>
-}
-
-function updateBatch(id: number, body: Record<string, unknown>) {
-  return batchesApi.update(id, body as unknown as UpdateBatchInput)
-}
 
 async function load() {
   loading.value = true
@@ -178,7 +172,8 @@ onMounted(() => {
       title="批次"
       mode="edit"
       :entity-id="batchId"
-      :load="loadBatch"
+      :empty-form="emptyBatchForm"
+      :load="loadBatchForm"
       :update="updateBatch"
       @saved="onSaved"
     />

@@ -30,7 +30,9 @@ vi.mock('naive-ui', async (importOriginal) => {
   }
 })
 
-vi.mock('@/api/materials', () => ({ materialsApi: { get: vi.fn(), list: vi.fn() } }))
+vi.mock('@/api/materials', () => ({
+  materialsApi: { get: vi.fn(), list: vi.fn(), update: vi.fn() },
+}))
 vi.mock('@/api/conversions', () => ({
   conversionsApi: {
     list: vi.fn(),
@@ -51,9 +53,7 @@ const category = {
   id: 11,
   code: 'CAT-01',
   name: '金属件',
-  parent_id: null,
   status: 'active' as const,
-  remark: null,
   created_at: '2026-10-01T10:00:00Z',
   updated_at: '2026-10-01T10:00:00Z',
 }
@@ -76,7 +76,6 @@ const material = {
   category_id: 11,
   base_unit_id: 1,
   status: 'active' as const,
-  remark: null,
   created_at: now,
   updated_at: now,
   // 后端内联的引用快照：展示不再依赖 /categories 与 /units 的选项表
@@ -90,7 +89,6 @@ const sku = {
   material_id: MATERIAL_ID,
   unit_id: 1,
   status: 'active' as const,
-  remark: null,
   created_at: now,
   updated_at: now,
   unit: { id: 1, code: 'KG', name: '千克', deleted: false, status: 'active' as const },
@@ -178,10 +176,31 @@ describe('MaterialDetailView', () => {
     expect(skusApi.remove).not.toHaveBeenCalled()
     expect(dialogWarning).toHaveBeenCalledTimes(1)
 
-    const options = dialogWarning.mock.calls.at(-1)?.[0] as { onPositiveClick: () => unknown }
+    const calls = dialogWarning.mock.calls
+    const options = calls[calls.length - 1]?.[0] as { onPositiveClick: () => unknown }
     await options.onPositiveClick()
 
     expect(skusApi.remove).toHaveBeenCalledWith(sku.id)
+  })
+
+  it('closes the material drawer after saving', async () => {
+    const wrapper = await mountLoaded()
+
+    const editMaterial = wrapper.findAll('button').find((button) => button.text() === '编辑物料')
+    if (!editMaterial) throw new Error('未找到编辑物料按钮')
+    await editMaterial.trigger('click')
+    await wrapper.vm.$nextTick()
+
+    const drawer = wrapper
+      .findAllComponents({ name: 'EntityFormDrawer' })
+      .find((component) => component.props('title') === '物料')
+    if (!drawer) throw new Error('未找到物料表单抽屉')
+    expect(drawer.props('show')).toBe(true)
+
+    drawer.vm.$emit('saved')
+    await wrapper.vm.$nextTick()
+
+    expect(drawer.props('show')).toBe(false)
   })
 
   it('shows the material load error with a retry entry', async () => {

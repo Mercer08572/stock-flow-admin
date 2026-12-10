@@ -2,35 +2,51 @@
 /**
  * 物料详情页：物料基本信息 + 该物料下的 SKU 子表。
  *
- * 两条关键约定：
- * 1. 子表只按 `material_id` 取数（`GET /skus?material_id=`），不做跨物料查询；
- * 2. 就地新增/编辑 SKU 复用 `EntityFormDrawer` 与 `skus/sku.ts` 的字段定义，
- *    其中「物料」锁定为当前物料——既保证 `material_id` 一定出现在全量替换的载荷里，
- *    也避免用户在详情页把 SKU 挪到另一个物料。
+ * 子表只按 `material_id` 取数；就地新增/编辑 SKU 复用类型化的抽屉，
+ * 但抽屉不再构造动态载荷，具体输入转换在 `skus/sku.ts` 中完成。
  */
 
 import { ChevronLeft, Pencil, Plus, RefreshCw } from '@lucide/vue'
+import { NButton } from 'naive-ui'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NButton, NPagination } from 'naive-ui'
 
 import { getErrorDetail, type ErrorDetail } from '@/api/error'
-import { materialsApi } from '@/api/materials'
-import { skusApi } from '@/api/skus'
 import AsyncState from '@/components/common/AsyncState.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import PaginationBar from '@/components/common/PaginationBar.vue'
 import { referenceLabel } from '@/components/common/reference-display'
 import StatusTag from '@/components/common/StatusTag.vue'
 import { useShellTabTitle } from '@/components/layout/shell-tab-title'
 import EntityFormDrawer from '@/features/master-data/components/EntityFormDrawer.vue'
-import { useEntityList } from '@/features/master-data/lib/entity-list'
+import { useEntityActions } from '@/features/master-data/lib/entity-actions'
+import { useEntityQuery } from '@/features/master-data/lib/entity-query'
+import { clearMasterDataCaches } from '@/features/master-data/lib/master-data-cache'
 import { actionColumn } from '@/features/master-data/lib/row-actions'
 import { useUnitCatalog } from '@/features/master-data/lib/unit-catalog'
 import MaterialConversionsPanel from '@/features/master-data/materials/MaterialConversionsPanel.vue'
-import { materialEditFields } from '@/features/master-data/materials/material'
-import { skuDetailColumns, skuFieldsForMaterial } from '@/features/master-data/skus/sku'
+import { useMaterialUnitOptions } from '@/features/master-data/materials/material-conversion'
+import {
+  emptyMaterialForm,
+  getMaterial,
+  loadMaterialForm,
+  materialEditFields,
+  updateMaterial,
+} from '@/features/master-data/materials/material'
+import {
+  createSku,
+  emptySkuForm,
+  listSkusForMaterial,
+  loadSkuForm,
+  removeSku,
+  skuDetailColumns,
+  skuFieldsForMaterial,
+  updateSku,
+  type SkuForm,
+} from '@/features/master-data/skus/sku'
 
+import type { FieldConfig } from '@/features/master-data/lib/entity-form'
 import type { Material, SKU } from '@/types/api'
 
 /** 后端 `MaxListLimit`：子表按页加载，页大小不超过 100 */
@@ -45,41 +61,55 @@ const materialLoading = ref(false)
 const materialError = ref<ErrorDetail | null>(null)
 
 // 单位目录同时服务于换算区块与新增 SKU 的单位下拉，因此在这一层加载并显式刷新
-const { units, ensure: ensureUnits, reload: reloadUnits } = useUnitCatalog()
+const { units, loading: unitsLoading, ensure: ensureUnits, reload: reloadUnits } = useUnitCatalog()
+// SKU 单位候选 = 基础单位 ∪ 已建立换算的单位；换算由本页加载，换完换算后刷新
+const materialUnits = useMaterialUnitOptions()
+const editingUnitId = ref<number | null>(null)
 
 const materialDrawerOpen = ref(false)
+const skuFormOpen = ref(false)
+const skuFormMode = ref<'create' | 'edit'>('create')
+const skuEditingId = ref<number | null>(null)
 
-const {
-  rows,
-  loading,
-  errorDetail,
-  drawerOpen,
-  drawerMode,
-  editingId,
-  total,
-  page,
-  pageSize,
-  reload,
-  goToPage,
-  openCreate,
-  openEdit,
-  onSaved,
-  confirmDelete,
-} = useEntityList<SKU>({
+const { rows, loading, errorDetail, total, page, pageSize, reload, goToPage } = useEntityQuery<SKU>(
+  {
+    load: (offset) => listSkusForMaterial(materialId, offset),
+    pageSize: SKU_PAGE_SIZE,
+  },
+)
+
+async function refreshSkus() {
+  clearMasterDataCaches()
+  await reload()
+}
+
+const { confirmDelete } = useEntityActions<SKU>({
   title: 'SKU',
-  load: (offset) => skusApi.list({ material_id: materialId, limit: SKU_PAGE_SIZE, offset }),
-  pageSize: SKU_PAGE_SIZE,
-  remove: skusApi.remove,
+  remove: removeSku,
+  onChanged: refreshSkus,
 })
 
-/** 物料与单位目录到位后重算 SKU 字段：单位下拉只列与基础单位可公度的单位 */
-const fields = computed(() =>
-  material.value ? skuFieldsForMaterial(materialId, material.value.base_unit_id, units.value) : [],
-)
+/** 物料、单位目录与换算到位后重算 SKU 字段：单位候选只列基础单位与已建立换算的单位 */
+const fields = computed<readonly FieldConfig<SkuForm>[]>(() => {
+  if (!material.value) return []
+
+  const next = skuFieldsForMaterial(
+    materialId,
+    material.value.base_unit_id,
+    units.value,
+    materialUnits.conversions.value,
+    editingUnitId.value ?? undefined,
+  )
+  return next.map((field) =>
+    field.key === 'unit_id'
+      ? { ...field, disabled: materialUnits.loading.value || unitsLoading.value }
+      : field,
+  )
+})
 
 const columns = computed(() => [
   ...skuDetailColumns(),
-  actionColumn<SKU>({ onEdit: openEdit, onDelete: confirmDelete }),
+  actionColumn<SKU>({ onEdit: openSkuEdit, onDelete: confirmDelete }),
 ])
 
 const materialTitle = computed(() =>
@@ -98,16 +128,47 @@ const editFields = computed(() =>
   material.value ? materialEditFields(material.value.base_unit_id) : [],
 )
 
-/** 换算改动后单位可用集合会变，SKU 表单与换算区块都要拿到最新目录 */
+/** 换算改动后单位可用集合会变，SKU 表单与换算区块都要拿到最新数据 */
 async function onConversionsChanged() {
-  await reloadUnits()
+  await Promise.all([reloadUnits(), materialUnits.load(materialId)])
+}
+
+/** 编辑预填后记下当前单位，避免它不在“基础单位 ∪ 换算单位”里时回显成数字 ID */
+function onSkuLoaded(form: SkuForm) {
+  editingUnitId.value = form.unit_id
+}
+
+function openSkuCreate() {
+  editingUnitId.value = null
+  skuFormMode.value = 'create'
+  skuEditingId.value = null
+  skuFormOpen.value = true
+}
+
+function openSkuEdit(row: SKU) {
+  editingUnitId.value = null
+  skuFormMode.value = 'edit'
+  skuEditingId.value = row.id
+  skuFormOpen.value = true
+}
+
+async function onSkuSaved() {
+  skuFormOpen.value = false
+  clearMasterDataCaches()
+  await reload()
+}
+
+function onMaterialSaved() {
+  materialDrawerOpen.value = false
+  clearMasterDataCaches()
+  void loadMaterial()
 }
 
 async function loadMaterial() {
   materialLoading.value = true
   materialError.value = null
   try {
-    material.value = await materialsApi.get(materialId)
+    material.value = await getMaterial(materialId)
   } catch (error) {
     material.value = null
     materialError.value = getErrorDetail(error)
@@ -124,6 +185,7 @@ onMounted(() => {
   void loadMaterial()
   void reload()
   void ensureUnits()
+  void materialUnits.load(materialId)
 })
 </script>
 
@@ -139,7 +201,7 @@ onMounted(() => {
           <template #icon><Pencil :size="16" /></template>
           编辑物料
         </NButton>
-        <NButton type="primary" :disabled="!material" @click="openCreate">
+        <NButton type="primary" :disabled="!material" @click="openSkuCreate">
           <template #icon><Plus :size="16" /></template>
           新增 SKU
         </NButton>
@@ -212,42 +274,39 @@ onMounted(() => {
         export-file-name="SKU"
         @retry="reload"
       />
-      <footer v-if="total > 0" class="pager">
-        <span class="pager__hint">共 {{ total }} 条，每页 {{ pageSize }} 条</span>
-        <NPagination
-          :page="page"
-          :item-count="total"
-          :page-size="pageSize"
-          :disabled="loading"
-          show-quick-jumper
-          @update:page="goToPage"
-        >
-          <template #goto>跳至</template>
-        </NPagination>
-      </footer>
+      <PaginationBar
+        :total="total"
+        :page="page"
+        :page-size="pageSize"
+        :loading="loading"
+        @update:page="goToPage"
+      />
     </section>
 
     <EntityFormDrawer
       v-model:show="materialDrawerOpen"
       :fields="editFields"
+      :empty-form="emptyMaterialForm"
+      :load="loadMaterialForm"
+      :update="updateMaterial"
       title="物料"
       mode="edit"
       :entity-id="materialId"
-      :load="materialsApi.get"
-      :update="materialsApi.update"
-      @saved="loadMaterial"
+      @saved="onMaterialSaved"
     />
 
     <EntityFormDrawer
-      v-model:show="drawerOpen"
+      v-model:show="skuFormOpen"
       :fields="fields"
+      :empty-form="() => emptySkuForm(materialId)"
+      :load="loadSkuForm"
+      :create="createSku"
+      :update="updateSku"
       title="SKU"
-      :mode="drawerMode"
-      :entity-id="editingId"
-      :load="skusApi.get"
-      :create="skusApi.create"
-      :update="skusApi.update"
-      @saved="onSaved"
+      :mode="skuFormMode"
+      :entity-id="skuEditingId"
+      @saved="onSkuSaved"
+      @loaded="onSkuLoaded"
     />
   </main>
 </template>
@@ -312,35 +371,5 @@ onMounted(() => {
   margin: 4px 0 0;
   color: var(--color-text-muted);
   font-size: 13px;
-}
-
-.pager {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
-  border-top: 1px solid var(--color-border);
-}
-
-.pager__hint {
-  color: var(--color-text-muted);
-  font-size: 12px;
-}
-
-.pager :deep(.n-pagination) {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
-@media (max-width: 680px) {
-  .pager {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .pager :deep(.n-pagination) {
-    justify-content: flex-start;
-  }
 }
 </style>
