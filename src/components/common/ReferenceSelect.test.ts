@@ -35,7 +35,7 @@ Element.prototype.scrollTo = () => {}
 const wrappers: VueWrapper[] = []
 
 function mountSelect(props: Record<string, unknown>) {
-  const wrapper = mount(ReferenceSelect, { props, attachTo: document.body })
+  const wrapper = mount(ReferenceSelect, { props: props as never, attachTo: document.body })
   wrappers.push(wrapper)
   return wrapper
 }

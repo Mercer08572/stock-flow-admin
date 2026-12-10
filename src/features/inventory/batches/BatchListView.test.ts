@@ -109,7 +109,8 @@ function buttonNamed(wrapper: Awaited<ReturnType<typeof mountView>>, name: strin
 }
 
 function lastDialogOptions() {
-  const call = dialogWarning.mock.calls.at(-1)
+  const calls = dialogWarning.mock.calls
+  const call = calls[calls.length - 1]
   if (!call) throw new Error('dialog.warning 未被调用')
   return call[0] as { content: string; onPositiveClick: () => Promise<void> | void }
 }

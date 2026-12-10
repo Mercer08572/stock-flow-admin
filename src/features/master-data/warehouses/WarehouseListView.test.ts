@@ -8,6 +8,8 @@ import { warehousesApi } from '@/api/warehouses'
 import WarehouseListView from '@/features/master-data/warehouses/WarehouseListView.vue'
 import { naiveTestPlugin } from '@/test/naive'
 
+import type { Warehouse } from '@/types/api'
+
 const messageError = vi.fn()
 const messageSuccess = vi.fn()
 const dialogWarning = vi.fn()
@@ -34,7 +36,7 @@ vi.mock('@/api/warehouses', () => ({
   },
 }))
 
-const activeWarehouse = {
+const activeWarehouse: Warehouse = {
   id: 3,
   code: 'WH-01',
   name: '主仓',
@@ -44,7 +46,7 @@ const activeWarehouse = {
   updated_at: '2026-09-01T10:00:00Z',
 }
 
-const inactiveWarehouse = {
+const inactiveWarehouse: Warehouse = {
   ...activeWarehouse,
   id: 4,
   code: 'WH-02',
@@ -82,7 +84,8 @@ function buttonNamed(wrapper: Awaited<ReturnType<typeof mountView>>, name: strin
 
 /** 取出 dialog.warning 的选项；测试里用它替代真实弹窗 */
 function lastDialogOptions() {
-  const call = dialogWarning.mock.calls.at(-1)
+  const calls = dialogWarning.mock.calls
+  const call = calls[calls.length - 1]
   if (!call) throw new Error('dialog.warning 未被调用')
   return call[0] as { content: string; onPositiveClick: () => Promise<void> | void }
 }

@@ -61,6 +61,7 @@ export function openTab(tabs: readonly ShellTab[], tab: ShellTab): ShellTab[] {
   if (index === -1) return [...tabs, tab]
 
   const current = tabs[index]
+  if (!current) return tabs as ShellTab[]
   if (current.title === tab.title && current.path === tab.path) return tabs as ShellTab[]
 
   const next = [...tabs]
@@ -80,7 +81,7 @@ export function retitleTab(tabs: readonly ShellTab[], key: string, title: string
   if (index === -1) return tabs as ShellTab[]
 
   const current = tabs[index]
-  if (!title || current.customTitle === title) return tabs as ShellTab[]
+  if (!current || !title || current.customTitle === title) return tabs as ShellTab[]
 
   const next = [...tabs]
   next[index] = { ...current, customTitle: title }
@@ -111,6 +112,7 @@ function pickNextActive(
   const activeIndex = previous.findIndex((tab) => tab.key === activeKey)
   for (let index = activeIndex - 1; index >= 0; index -= 1) {
     const candidate = previous[index]
+    if (!candidate) continue
     if (remaining.some((tab) => tab.key === candidate.key)) return candidate.path
   }
   return WORKBENCH_PATH

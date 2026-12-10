@@ -39,7 +39,7 @@ const LOAD_MORE_THRESHOLD = 48
 const props = withDefaults(
   defineProps<{
     value?: T | null
-    options: ReferenceSelectOption<T>[]
+    options: readonly ReferenceSelectOption<T>[]
     placeholder?: string
     filterable?: boolean
     clearable?: boolean
@@ -137,7 +137,7 @@ watch(
 const displayOptions = computed<ReferenceSelectOption<T>[]>(() => {
   const base = baseOptions.value
   const selected = selectedOption.value
-  if (!selected || base.some((option) => option.value === selected.value)) return base
+  if (!selected || base.some((option) => option.value === selected.value)) return [...base]
   return [selected, ...base]
 })
 
@@ -337,7 +337,7 @@ onBeforeUnmount(() => {
  * （`main.css` 里的换行规则仍能让长文本完整显示）。
  */
 function renderOption({ node, option }: { node: VNode; option: SelectOption }): VNode {
-  const item = option as ReferenceSelectOption<T>
+  const item = option as unknown as ReferenceSelectOption<T>
   if (!item.code || !item.name) return node
 
   const children = node.children
@@ -373,7 +373,7 @@ function handleUpdate(value: string | number | null): void {
   <div class="reference-select" :title="selectedLabel || undefined">
     <NSelect
       :value="value"
-      :options="displayOptions"
+      :options="displayOptions as unknown as SelectOption[]"
       :placeholder="placeholder"
       :filterable="filterable"
       :clearable="clearable"

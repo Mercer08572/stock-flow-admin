@@ -21,7 +21,7 @@ import AsyncState from './AsyncState.vue'
 const props = withDefaults(
   defineProps<{
     /** 项目自有的列描述，见 ./data-table.ts */
-    columns: DataTableColumn<T>[]
+    columns: readonly DataTableColumn<T>[]
     rows: T[]
     loading?: boolean
     /** 有值时用错误提示替代表格，并提供重试入口 */
@@ -88,6 +88,7 @@ function rowProps(row: T) {
     },
     onKeydown: (event: KeyboardEvent) => {
       if (event.key !== 'Enter' && event.key !== ' ') return
+      if (isInteractiveTarget(event.target)) return
       event.preventDefault()
       emit('rowClick', row)
     },
@@ -134,6 +135,12 @@ const scrollX = computed(() => {
   return total > 0 ? total : undefined
 })
 
+/** 可选的下层 props：`exactOptionalPropertyTypes` 下不能显式传 undefined */
+const optionalTableProps = computed(() => ({
+  ...(naiveRowKey.value ? { rowKey: naiveRowKey.value } : {}),
+  ...(scrollX.value === undefined ? {} : { scrollX: scrollX.value }),
+}))
+
 function updateVisibleKeys(keys: Array<string | number>) {
   // 至少保留一列，避免把表格整体隐藏掉
   if (keys.length === 0) return
@@ -172,7 +179,7 @@ const tableColumns = computed<DataTableColumns<T>>(() =>
         compareValues(readPath(rowA, column.key), readPath(rowB, column.key))
     }
     if (column.filterOptions !== undefined && column.filterOptions.length > 0) {
-      naiveColumn.filterOptions = column.filterOptions
+      naiveColumn.filterOptions = [...column.filterOptions]
       naiveColumn.filter = (optionValue, row) =>
         String(readPath(row, column.key)) === String(optionValue)
     }
@@ -275,12 +282,11 @@ function exportCsv() {
         size="small"
         :bordered="false"
         :columns="tableColumns"
-        :data="rows"
+        :data="rows as unknown as Record<string, unknown>[]"
         :loading="loading"
         :max-height="maxHeight"
-        :scroll-x="scrollX"
         :row-props="rowProps"
-        :row-key="naiveRowKey"
+        v-bind="optionalTableProps"
         :virtual-scroll="virtualScroll"
         :theme-overrides="tableThemeOverrides"
         @scroll="emit('scroll', $event)"

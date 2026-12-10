@@ -4,14 +4,13 @@ import type { ApiEnvelope } from '@/types/api'
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '')
 
-export type QueryValue = string | number | boolean | null | undefined
-
 export interface RequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown
-  query?: Record<string, QueryValue>
+  /** 具体查询对象由各 API 文件声明；传输层只负责展开为 query string */
+  query?: object
 }
 
-function buildUrl(path: string, query?: Record<string, QueryValue>): string {
+function buildUrl(path: string, query?: object): string {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`
   const searchParams = new URLSearchParams()
 
@@ -59,7 +58,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 }
 
 export const api = {
-  get<T>(path: string, query?: Record<string, QueryValue>, options?: { signal?: AbortSignal }) {
+  get<T>(path: string, query?: object, options?: { signal?: AbortSignal }) {
     return apiRequest<T>(path, {
       method: 'GET',
       ...(query ? { query } : {}),

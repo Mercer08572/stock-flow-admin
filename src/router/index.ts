@@ -1,4 +1,9 @@
-import { createRouter, createWebHistory, NavigationFailureType } from 'vue-router'
+import {
+  createRouter,
+  createWebHistory,
+  isNavigationFailure,
+  NavigationFailureType,
+} from 'vue-router'
 
 import {
   failPageProgress,
@@ -193,7 +198,7 @@ router.beforeEach(async (to) => {
 
 router.afterEach((to, _from, failure) => {
   // 被新导航取消的旧导航不要收尾，否则会把仍在加载的新页面误判为完成
-  if (failure?.type !== NavigationFailureType.cancelled) finishPageProgress()
+  if (!isNavigationFailure(failure, NavigationFailureType.cancelled)) finishPageProgress()
 
   document.title = to.meta.title ? `${to.meta.title} | Stock Flow` : 'Stock Flow'
 })

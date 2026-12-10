@@ -44,8 +44,15 @@ export function browserTimezone(): string {
  *
  * 边界刻意取整，避免首尾桶只统计了半截数据却在图上表现为"下降"。
  */
+const DEFAULT_STATS_RANGE: StatsRangeOption = {
+  key: '24h',
+  label: '近 24 小时',
+  granularity: 'hour',
+  days: 1,
+}
+
 export function computeStatsWindow(range: StatsRangeKey, now = new Date()): StatsWindow {
-  const option = STATS_RANGES.find((item) => item.key === range) ?? STATS_RANGES[0]
+  const option = STATS_RANGES.find((item) => item.key === range) ?? DEFAULT_STATS_RANGE
 
   if (option.granularity === 'hour') {
     const to = new Date(now)

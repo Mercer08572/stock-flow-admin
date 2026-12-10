@@ -19,7 +19,7 @@ export interface DataTableColumn<T> {
   /** 是否允许排序，默认允许（与迁移前的 AG Grid 行为一致） */
   sortable?: boolean
   /** 提供后启用列头筛选，按取值精确匹配 */
-  filterOptions?: DataTableFilterOption[]
+  filterOptions?: readonly DataTableFilterOption[]
   /** 自定义单元格渲染；缺省显示取值路径对应的原始文本 */
   render?: (row: T) => VNodeChild
   /** CSV 导出文本；缺省使用取值路径对应的原始文本 */
