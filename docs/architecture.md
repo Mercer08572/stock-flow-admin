@@ -132,7 +132,11 @@ views/components -> feature stores and API modules -> api/client -> stock-flow A
 
 ## API 错误
 
-后端返回 `{ code, message, data, trace_id, timestamp }`。传输层将失败转换为 `ApiError`，同时保留 HTTP 状态、业务码和 trace ID。UI 展示可理解的消息；诊断或日志功能可以使用 trace ID，但不要向用户泄露请求体或凭据。
+后端返回统一信封 `{ code, message, data, trace_id, timestamp }`，失败响应可额外带一个**业务错误码** `error_code`（成功响应不出现；稳定契约，见后端 `pkg/apperr/codes.go`）。传输层（`src/api/client.ts`）将失败转换为 `ApiError`，同时保留 HTTP 状态、业务码 `code`、业务错误码 `errorCode` 和 trace ID `traceId`。
+
+UI 展示走 `getErrorMessage(error)`（`src/api/error.ts`）：优先用 `errorCode` 查 `src/api/error-messages.ts` 的 `ERROR_MESSAGES` 字典拿中文文案；字典未命中（后端新增了码或错误没有业务身份）时回退到后端 `message`，不会吞掉信息。错误的结构化明细（`message` / `status` / `code` / `errorCode` / `traceId`）由 `getErrorDetail` 提供，供页面统一渲染。诊断或日志功能可以使用 trace ID，但不要向用户泄露请求体或凭据。
+
+后端新增业务错误码时，前端在 `ERROR_MESSAGES` 按需补一条中文文案即可（不补也能正常展示，回退英文原文）。
 
 ## 新增功能
 
@@ -143,6 +147,8 @@ views/components -> feature stores and API modules -> api/client -> stock-flow A
 5. 在 `src/router/index.ts` 注册路由，并在管理端菜单增加入口。
 6. 覆盖成功、空数据、加载、错误、401 和窄屏状态。
 7. 运行 `pnpm check`，对 UI 变更运行 `pnpm test:e2e`。
+
+开发调试类页面可以像 `api-test` 那样受构建期开关控制（`VITE_ENABLE_API_TEST`，见 `src/features/api-test/enabled.ts`）：关闭时路由用条件展开不注册（`src/router/index.ts`），直接访问会落入 catch-all 的「页面不存在」，菜单项同步隐藏。
 
 ## 数据表格
 
